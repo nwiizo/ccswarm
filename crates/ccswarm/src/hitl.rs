@@ -147,6 +147,35 @@ impl ApprovalStore {
         Ok(record)
     }
 
+    /// Resolve `id` to an existing record ID: an exact ID, or a prefix of
+    /// exactly one record such as the 8-character run ID that pipeline output
+    /// prints. A prefix of several records fails and lists them. An ID that
+    /// matches nothing is returned unchanged so a decision can still be
+    /// recorded before its request.
+    pub async fn resolve_id(&self, id: &str) -> Result<String> {
+        crate::run_id::validate_run_id(id).context("invalid approval ID")?;
+        if self.get(id).await?.is_some() {
+            return Ok(id.to_string());
+        }
+        let matches: Vec<String> = self
+            .list()
+            .await?
+            .into_iter()
+            .map(|record| record.id)
+            .filter(|record_id| record_id.starts_with(id))
+            .collect();
+        match matches.as_slice() {
+            [] => Ok(id.to_string()),
+            [only] => Ok(only.clone()),
+            many => anyhow::bail!(
+                "approval ID prefix '{}' matches {} records; use a longer prefix:\n  {}",
+                id,
+                many.len(),
+                many.join("\n  ")
+            ),
+        }
+    }
+
     /// Read the record for `id`, if present and parsable.
     pub async fn get(&self, id: &str) -> Result<Option<ApprovalRecord>> {
         crate::run_id::validate_run_id(id).context("invalid approval ID")?;
@@ -282,6 +311,28 @@ mod tests {
         assert_eq!(decided.status, ApprovalStatus::Rejected);
         assert_eq!(decided.reason.as_deref(), Some("not ready"));
         assert!(decided.requested_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn resolve_id_expands_a_unique_prefix() {
+        let (_dir, store) = store();
+        for id in ["71dc0caa-aaaa", "71dc0caa-bbbb", "e87a38b7-cccc"] {
+            store
+                .request(id, Gate::Commit, "t", "auto")
+                .await
+                .expect("request");
+        }
+        assert_eq!(
+            store.resolve_id("e87a38b7").await.expect("unique"),
+            "e87a38b7-cccc"
+        );
+        assert_eq!(
+            store.resolve_id("71dc0caa-aaaa").await.expect("exact"),
+            "71dc0caa-aaaa"
+        );
+        let err = store.resolve_id("71dc0caa").await.expect_err("ambiguous");
+        assert!(err.to_string().contains("matches 2 records"), "{err}");
+        assert_eq!(store.resolve_id("new-id").await.expect("new"), "new-id");
     }
 
     #[tokio::test]

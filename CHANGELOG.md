@@ -78,6 +78,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the provider process, and the directory were left behind.
 - The bundled harness scenario test no longer pins the scenario count of the
   gitignored `.ccswarm/harness/` directory.
+- A parallel stage whose sub-stages all fail, for example because their tabs
+  were closed, reports `failed` instead of `completed`, so the run no longer
+  ends as a success and offers a commit. Sub-stage outputs with a failed
+  status now count as failures, and a partly failed terminal parallel stage
+  fails the run.
+- A parallel stage finds its sub-stages in the running flow. Two loaded flows
+  that used the same parallel stage ID could fail at random.
+- Errors print their causes on one line, so "Failed to execute flow" shows the
+  reason without `--verbose`.
+- `auto --require-approval` sends only the commit-approval notification after
+  a successful run. Herdr shows one toast at a time, and the earlier
+  "finished" toast hid the approval request.
+- `ccswarm approve` resolves a unique prefix, such as the short run ID that
+  ccswarm prints, to the waiting request, and reports a decision recorded
+  without one. A short ID previously created an unrelated record and left the
+  run waiting.
+- The plugin's doctor popup no longer reports "not inside a Herdr pane".
+- Commands that default to the latest run (`tail`, `cost`, `replay`, and the
+  plugin's run board) pick the run created last. They previously picked the
+  last run ID by name, which is random for UUIDs.
+- `ccswarm doctor` treats a missing `ccswarm.json` as optional instead of an
+  issue and no longer suggests the nonexistent `ccswarm setup`.
 - CI runs the browser example on `ubuntu-24.04`; Playwright does not support
   Chromium on Ubuntu 26.04.
 - Sangha stages run their `gates` once approvals reach quorum. A failed gate

@@ -40,6 +40,8 @@ impl CliRunner {
         reason: Option<&str>,
     ) -> Result<()> {
         let store = ApprovalStore::new(&self.repo_path);
+        let id = store.resolve_id(id).await?;
+        let id = id.as_str();
         let record = store.decide(id, gate, !reject, reason).await?;
         let status = if reject { "rejected" } else { "approved" };
 
@@ -67,6 +69,12 @@ impl CliRunner {
             );
             if let Some(r) = reason {
                 println!("  Reason: {}", r);
+            }
+            if record.requested_at.is_none() {
+                println!(
+                    "  {} no run requested this approval; check the ID with `ccswarm approve list --status pending`",
+                    "Note:".bright_yellow()
+                );
             }
         }
 

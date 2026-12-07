@@ -73,8 +73,11 @@ impl CliRunner {
                 }
             }
         } else {
-            println!("{}", "❌ Not found".bright_red());
-            issues.push("config");
+            // Pipelines, flows, and Herdr execution run with defaults.
+            println!(
+                "{}",
+                "⚠️  No ccswarm.json (optional; defaults are used)".bright_yellow()
+            );
         }
 
         // Check git repo
@@ -217,7 +220,9 @@ impl CliRunner {
                             CommonErrors::api_key_missing("Anthropic").display();
                         }
                         "config" => {
-                            println!("• Config: Run 'ccswarm setup' to create configuration");
+                            println!(
+                                "• Config: Fix the errors above in ccswarm.json, or move it aside to use defaults"
+                            );
                         }
                         "git_repo" if fix => {
                             println!("• Initializing git repository...");
@@ -304,9 +309,22 @@ fn check_herdr() -> Vec<&'static str> {
     }
 
     print!("Checking Herdr session... ");
-    match crate::session::herdr::HerdrContext::from_env() {
-        Ok(_) => println!("{}", "✅ Running inside a Herdr pane".bright_green()),
-        Err(_) => {
+    // Herdr 0.9.5 starts plugin popups without the pane environment, so the
+    // plugin passes the workspace it was opened from.
+    let plugin_workspace = std::env::var(crate::session::herdr::PLUGIN_WORKSPACE_ENV)
+        .ok()
+        .filter(|id| !id.is_empty());
+    match (
+        crate::session::herdr::HerdrContext::from_env(),
+        plugin_workspace,
+    ) {
+        (Ok(_), _) => println!("{}", "✅ Running inside a Herdr pane".bright_green()),
+        (Err(_), Some(workspace)) => println!(
+            "{} {}",
+            "✅ Opened by the Herdr plugin".bright_green(),
+            format!("(runs started from panes of workspace {workspace} use Herdr)").bright_black()
+        ),
+        (Err(_), None) => {
             println!(
                 "{}",
                 "❌ Not inside a Herdr pane (local provider runs will fail)".bright_red()
