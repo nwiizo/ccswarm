@@ -160,8 +160,9 @@ delivery = "herdr"     # in-app toasts; "terminal" or "system" for desktop notif
 Herdr 0.9.5 shows one toast at a time for about five seconds and drops a
 notification sent while another is visible. ccswarm therefore sends one
 notification per outcome: a run that waits for commit approval sends only the
-approval notice, not a separate "finished" one, and a run whose post-run
-tests fail before the approval sends "needs attention".
+approval notice, not a separate "finished" one. If post-run tests fail
+before the approval, or the approval times out or is rejected, the run sends
+"needs attention".
 
 ## Herdr Plugin
 

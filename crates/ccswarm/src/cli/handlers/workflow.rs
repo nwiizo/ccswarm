@@ -424,16 +424,31 @@ impl CliRunner {
         }
 
         // Post-pipeline assisted flow: auto-detect → execute → ask OK/NG
-        self.run_post_pipeline_flow(
-            task,
-            flow,
-            &run_id,
-            &result,
-            auto_commit,
-            create_pr,
-            approval_gate,
-        )
-        .await?;
+        let post_run = self
+            .run_post_pipeline_flow(
+                task,
+                flow,
+                &run_id,
+                &result,
+                auto_commit,
+                create_pr,
+                approval_gate,
+            )
+            .await;
+        if let Err(error) = &post_run
+            && auto_commit
+            && approval_gate.is_some()
+        {
+            // The run's success toast was deferred to the approval notice,
+            // which a failure before or at the gate replaces. The run ID comes
+            // first because Herdr truncates long toast bodies.
+            crate::session::herdr::notify(
+                "ccswarm run needs attention",
+                &format!("{flow} ({run_id}): {error:#}"),
+            )
+            .await;
+        }
+        post_run?;
 
         Ok(run_id)
     }
@@ -686,14 +701,6 @@ impl CliRunner {
 
         let short_id = &run_id[..8.min(run_id.len())];
         if !test_passed {
-            if auto_commit && approval_gate.is_some() {
-                // The run's success toast was deferred to the approval notice.
-                crate::session::herdr::notify(
-                    "ccswarm run needs attention",
-                    &format!("{flow}: post-run tests failed ({run_id})"),
-                )
-                .await;
-            }
             eprintln!(
                 "\n  {} ccswarm run view {short_id}",
                 "View details:".bright_cyan()

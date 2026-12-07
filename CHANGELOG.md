@@ -89,7 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason without `--verbose`.
 - `auto --require-approval` sends only the commit-approval notification after
   a successful run. Herdr shows one toast at a time, and the earlier
-  "finished" toast hid the approval request.
+  "finished" toast hid the approval request. When post-run tests fail, the
+  gate times out or is rejected, or the request cannot be recorded, the run
+  sends a "needs attention" notification instead.
 - `ccswarm approve` resolves a unique prefix, such as the short run ID that
   ccswarm prints, to the waiting request, and reports a decision recorded
   without one. A short ID previously created an unrelated record and left the
@@ -140,6 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   RUSTSEC-2026-0338 through RUSTSEC-2026-0342, RUSTSEC-2026-0346 through
   RUSTSEC-2026-0349, RUSTSEC-2026-0381, and RUSTSEC-2026-0382 without changing
   the dependency feature set.
+- Update `quinn-udp` to 0.5.16 and `url` to 2.5.9 in the lockfile, addressing
+  RUSTSEC-2026-0538 and RUSTSEC-2026-0592.
 
 ## [0.10.2] - 2026-10-09
 
