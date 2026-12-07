@@ -106,6 +106,8 @@ atomic shared transaction.
   wait for Herdr to report Codex thread IDs. Live sessions report no cost.
 - A live stage in a repository Claude has not opened before waits for the
   user to answer Claude's folder-trust question.
+- Stopping a run (Ctrl-C or closing a stage tab) does not stop commands that
+  provider tools started in their own process group.
 - Claude stages do not yet enforce read-only review: headless and live Claude
   runs use `--dangerously-skip-permissions` and an allowed-tools list. Codex
   stages with `permission: readonly` run with `--sandbox read-only`, and

@@ -1688,12 +1688,15 @@ impl FlowEngine {
             parent.id
         );
 
-        // Find all sub-stage definitions from the flow
-        let flow = self
-            .flows
-            .values()
-            .find(|p| p.stages.iter().any(|m| m.id == parent.id))
-            .ok_or_else(|| anyhow::anyhow!("Parent flow not found for stage '{}'", parent.id))?;
+        // Sub-stages are defined in the running flow. Stage IDs are unique
+        // only within a flow, so another loaded flow may use the same ID.
+        let flow = self.flows.get(&state.flow_name).ok_or_else(|| {
+            anyhow::anyhow!(
+                "Flow '{}' for parallel stage '{}' is not loaded",
+                state.flow_name,
+                parent.id
+            )
+        })?;
 
         let sub_movs: Vec<Stage> = parent
             .sub_movements
@@ -1704,7 +1707,9 @@ impl FlowEngine {
 
         if sub_movs.is_empty() {
             return Err(anyhow::anyhow!(
-                "No valid sub-stages found for parallel execution"
+                "No sub-stages of parallel stage '{}' are defined in flow '{}'",
+                parent.id,
+                state.flow_name
             ));
         }
 
@@ -1734,28 +1739,23 @@ impl FlowEngine {
 
         // Aggregate results
         let mut outputs = serde_json::Map::new();
-        let mut all_success = true;
+        let mut succeeded = 0;
         for (i, result) in results.into_iter().enumerate() {
             let sub_id = &stages[i].id;
-            match result {
-                Ok(output) => {
-                    outputs.insert(sub_id.clone(), output);
-                }
-                Err(e) => {
-                    warn!("Parallel sub-stage '{}' failed: {}", sub_id, e);
-                    all_success = false;
-                    outputs.insert(
-                        sub_id.clone(),
-                        serde_json::json!({"status": "failed", "error": e.to_string()}),
-                    );
-                }
+            let output = result.unwrap_or_else(|e| {
+                warn!("Parallel sub-stage '{}' failed: {:#}", sub_id, e);
+                serde_json::json!({"status": "failed", "error": format!("{e:#}")})
+            });
+            if stage_output_succeeded(&output) {
+                succeeded += 1;
             }
+            outputs.insert(sub_id.clone(), output);
         }
 
         Ok(serde_json::json!({
             "stage": parent_id,
             "parallel": true,
-            "status": if all_success { "completed" } else { "partial" },
+            "status": parallel_status(succeeded, stages.len()),
             "agents": outputs,
         }))
     }
@@ -3438,17 +3438,18 @@ async fn run_command_gates(
 ///
 /// Stage outputs report `completed`, `failed`, or `timeout`; workflow calls
 /// report the child flow status (`completed`, `failed`, or `aborted`).
-/// Parallel and team-leader aggregates are excluded: their `completed` only
-/// means every sub-stage returned, not that each succeeded, so they keep
-/// lexical matching and `all()`/`any()` rules. A Sangha result has the
-/// parallel shape, but its `status` is the decision and is used. Other or
-/// missing values return `None`, which keeps lexical matching.
+/// Parallel and team-leader aggregates (see [`parallel_status`]) report only
+/// `failed` as an outcome, when no sub-stage succeeded; `completed` and
+/// `partial` keep lexical matching and `all()`/`any()` rules over the
+/// members. A Sangha result has the parallel shape, but its `status` is the
+/// decision and is used. Other or missing values return `None`, which keeps
+/// lexical matching.
 fn routing_outcome(output: &serde_json::Value) -> Option<super::judge::StageOutcome> {
     use super::judge::StageOutcome;
 
     let is_flag = |key: &str| output.get(key).and_then(|v| v.as_bool()) == Some(true);
     if is_flag("parallel") && !is_flag("sangha") {
-        return None;
+        return (output.get("status")?.as_str()? == "failed").then_some(StageOutcome::Failed);
     }
     match output.get("status")?.as_str()? {
         "completed" => Some(StageOutcome::Succeeded),
@@ -3472,6 +3473,20 @@ fn provider_agent_label(stage: &Stage, provider: crate::providers::ProviderKind)
         .clone()
         .or_else(|| stage.persona.clone())
         .unwrap_or_else(|| provider.as_str().to_string())
+}
+
+/// Status of a parallel aggregate: `completed` when every sub-stage
+/// succeeded, `failed` when none did, otherwise `partial`. Only `completed`
+/// counts as a successful stage, so a terminal parallel stage with a failed
+/// member fails the flow.
+fn parallel_status(succeeded: usize, total: usize) -> &'static str {
+    if succeeded == total {
+        "completed"
+    } else if succeeded == 0 {
+        "failed"
+    } else {
+        "partial"
+    }
 }
 
 fn stage_output_succeeded(output: &serde_json::Value) -> bool {
@@ -3819,6 +3834,84 @@ stages:
             "all(approved) should route fanout -> done, got history: {:?}",
             visited
         );
+    }
+
+    #[tokio::test]
+    async fn parallel_stage_uses_sub_stages_of_the_running_flow() {
+        // Both flows name their parallel stage `fan`; each must find its own
+        // sub-stages regardless of map order.
+        let mut engine = FlowEngine::new();
+        for (name, sub) in [("first", "left"), ("second", "right")] {
+            let yaml = format!(
+                "name: {name}\ninitial_movement: fan\nstages:\n\
+                 - id: fan\n  instruction: Fan out\n  parallel: true\n  sub_movements: [{sub}]\n\
+                 - id: {sub}\n  instruction: Work on {sub}\n"
+            );
+            engine
+                .flows
+                .insert(name.to_string(), Flow::from_yaml(&yaml).expect("flow"));
+        }
+
+        for (name, sub) in [("first", "left"), ("second", "right")] {
+            let state = engine
+                .execute_piece_with_task(name, "")
+                .await
+                .unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert_eq!(state.status, FlowStatus::Completed, "{name}");
+            assert!(
+                state.variables["fan_output"]["agents"].get(sub).is_some(),
+                "{name}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn parallel_stage_with_no_successful_member_fails_the_flow() {
+        // Sub-stages that call an unknown flow fail before any provider runs.
+        let yaml = r#"
+name: par-fail
+initial_movement: fan
+stages:
+  - id: fan
+    instruction: "Fan out"
+    parallel: true
+    sub_movements: [left, right]
+    rules:
+      - condition: success
+        next: done
+  - id: left
+    call: { flow: missing }
+  - id: right
+    call: { flow: missing }
+  - id: done
+    instruction: "terminal"
+"#;
+        let mut engine = FlowEngine::new();
+        engine
+            .flows
+            .insert("par-fail".to_string(), Flow::from_yaml(yaml).expect("flow"));
+
+        let state = engine
+            .execute_piece_with_task("par-fail", "")
+            .await
+            .expect("execution");
+        assert_eq!(state.status, FlowStatus::Failed);
+        assert_eq!(state.variables["fan_output"]["status"], "failed");
+        assert!(state.history.is_empty(), "{:?}", state.history);
+    }
+
+    #[test]
+    fn parallel_status_counts_successful_members() {
+        assert_eq!(parallel_status(2, 2), "completed");
+        assert_eq!(parallel_status(1, 2), "partial");
+        assert_eq!(parallel_status(0, 2), "failed");
+        let failed = serde_json::json!({"parallel": true, "status": "failed", "agents": {}});
+        assert_eq!(
+            routing_outcome(&failed),
+            Some(super::super::judge::StageOutcome::Failed)
+        );
+        let partial = serde_json::json!({"parallel": true, "status": "partial", "agents": {}});
+        assert_eq!(routing_outcome(&partial), None);
     }
 
     #[tokio::test]

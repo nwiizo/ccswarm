@@ -48,6 +48,10 @@ impl PaneTarget {
             .cwd
             .as_ref()
             .map(|cwd| format!("CCSWARM_HERDR_REPO={cwd}"));
+        let origin = self
+            .workspace_id
+            .as_ref()
+            .map(|id| format!("{}={id}", crate::session::herdr::PLUGIN_WORKSPACE_ENV));
         // Herdr 0.9.5 rules: popups always open over the active pane and
         // reject a target; split panes need `--target-pane` and reject it
         // combined with `--workspace`, which is only a fallback.
@@ -58,6 +62,7 @@ impl PaneTarget {
         };
         let options = [
             ("--env", &repo),
+            ("--env", &origin),
             ("--target-pane", &target_pane),
             ("--workspace", &workspace),
         ];
@@ -129,6 +134,8 @@ mod tests {
                 "run-board",
                 "--env",
                 "CCSWARM_HERDR_REPO=/repo",
+                "--env",
+                "CCSWARM_HERDR_WORKSPACE=w1",
                 "--target-pane",
                 "w1:p2",
             ]
@@ -140,12 +147,24 @@ mod tests {
         assert_eq!(fallback.cwd.as_deref(), Some("/ws"));
         assert_eq!(
             &fallback.pane_open_args(HerdrView::RunBoard)[7..],
-            ["--env", "CCSWARM_HERDR_REPO=/ws", "--workspace", "w1"]
+            [
+                "--env",
+                "CCSWARM_HERDR_REPO=/ws",
+                "--env",
+                "CCSWARM_HERDR_WORKSPACE=w1",
+                "--workspace",
+                "w1"
+            ]
         );
         // Popups open over the active pane and accept no target.
         assert_eq!(
             &target.pane_open_args(HerdrView::Doctor)[7..],
-            ["--env", "CCSWARM_HERDR_REPO=/repo"]
+            [
+                "--env",
+                "CCSWARM_HERDR_REPO=/repo",
+                "--env",
+                "CCSWARM_HERDR_WORKSPACE=w1"
+            ]
         );
         assert_eq!(
             PaneTarget::from_context(Some("not json")),

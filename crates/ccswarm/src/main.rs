@@ -358,13 +358,17 @@ async fn run_cli(cli: &Cli) -> anyhow::Result<()> {
     runner.run(&cli.command).await
 }
 
-/// Display errors with their cause chain in verbose mode.
+/// Display an error with its causes: on one line by default, so a context
+/// such as "Failed to execute flow" never hides the reason, or one cause per
+/// line in verbose mode.
 fn display_error(error: &anyhow::Error, verbose: bool) {
-    eprintln!("\n{} {}", "Error:".red().bold(), error);
     if verbose {
+        eprintln!("\n{} {}", "Error:".red().bold(), error);
         for cause in error.chain().skip(1) {
             eprintln!("  {} {}", "Caused by:".yellow(), cause);
         }
+    } else {
+        eprintln!("\n{} {:#}", "Error:".red().bold(), error);
     }
     eprintln!(
         "\n  {} {}",

@@ -409,6 +409,9 @@ impl CliRunner {
                 budget,
                 run_budget_tokens,
                 model_override,
+                // The commit approval notice follows a successful run; a
+                // separate "finished" toast would hide it.
+                !(auto_commit && approval_gate.is_some()),
             )
             .await?;
 
@@ -421,16 +424,31 @@ impl CliRunner {
         }
 
         // Post-pipeline assisted flow: auto-detect → execute → ask OK/NG
-        self.run_post_pipeline_flow(
-            task,
-            flow,
-            &run_id,
-            &result,
-            auto_commit,
-            create_pr,
-            approval_gate,
-        )
-        .await?;
+        let post_run = self
+            .run_post_pipeline_flow(
+                task,
+                flow,
+                &run_id,
+                &result,
+                auto_commit,
+                create_pr,
+                approval_gate,
+            )
+            .await;
+        if let Err(error) = &post_run
+            && auto_commit
+            && approval_gate.is_some()
+        {
+            // The run's success toast was deferred to the approval notice,
+            // which a failure before or at the gate replaces. The run ID comes
+            // first because Herdr truncates long toast bodies.
+            crate::session::herdr::notify(
+                "ccswarm run needs attention",
+                &format!("{flow} ({run_id}): {error:#}"),
+            )
+            .await;
+        }
+        post_run?;
 
         Ok(run_id)
     }
@@ -453,6 +471,7 @@ impl CliRunner {
         budget: Option<f64>,
         run_budget_tokens: Option<u64>,
         model_override: Option<&str>,
+        notify_success: bool,
     ) -> Result<(String, crate::workflow::pipeline::PipelineOutput)> {
         use crate::workflow::pipeline::{PipelineConfig, PipelineRunner};
         use std::time::Duration;
@@ -561,12 +580,15 @@ impl CliRunner {
             Ok(output) => format!("{:?}", output.status).to_lowercase(),
             Err(_) => "error".to_string(),
         };
-        let title = if outcome == "success" {
-            "ccswarm run finished"
-        } else {
-            "ccswarm run needs attention"
-        };
-        crate::session::herdr::notify(title, &format!("{flow}: {outcome} ({run_id})")).await;
+        // Herdr 0.9.5 shows one toast at a time and drops a notification sent
+        // while another is visible, so only one notice describes each outcome.
+        if outcome != "success" {
+            let body = format!("{flow}: {outcome} ({run_id})");
+            crate::session::herdr::notify("ccswarm run needs attention", &body).await;
+        } else if notify_success {
+            let body = format!("{flow}: {outcome} ({run_id})");
+            crate::session::herdr::notify("ccswarm run finished", &body).await;
+        }
         let result = result?;
 
         // Clean up progress display
