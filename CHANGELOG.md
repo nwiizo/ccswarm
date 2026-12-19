@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.12.0] - 2026-12-19
+
+- Check the installed version from any subcommand and preview a provider pipeline from the examples in long help. See [the release notes](docs/releases/v0.12.0.md).
+
 ## [0.11.0] - 2026-11-06
 
 ### Added
