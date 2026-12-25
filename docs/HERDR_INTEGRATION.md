@@ -77,8 +77,20 @@ Herdr's own detector does not classify `claude -p` as working (observed:
 itself with `pane report-agent --source ccswarm --agent <name> --state working`,
 then `idle` when the provider exits, and releases the pane before closing the
 tab. `pane report-metadata` adds the stage and provider as `$stage` and
-`$provider` sidebar tokens; the tab is named `ccswarm <stage-id> (<provider>)`. Herdr waits, notifications, and rollups see
-ccswarm stages as ordinary agents.
+`$provider` sidebar tokens; the tab is named `ccswarm <stage-id> (<provider>)`.
+Herdr waits, notifications, and rollups see ccswarm stages as ordinary
+agents.
+
+Herdr's default sidebar rows do not show custom tokens. To show the stage and
+provider under each agent, add a row in your Herdr `config.toml`:
+
+```toml
+[ui.sidebar.agents]
+rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], ["$stage", "$provider"]]
+```
+
+Herdr shows the tokens once the stage reports them, after its provider
+starts; a live stage waiting on Claude's folder-trust question has none yet.
 
 ### Live (Claude only)
 
@@ -135,7 +147,22 @@ fails, when `auto --require-approval` waits for `ccswarm approve`, and when a
 live stage is blocked. Delivery follows the user's `ui.toast.delivery`
 setting, which is `off` by default; ccswarm does not change Herdr settings.
 With delivery `off`, Herdr 0.9.5 answers `shown: true` but draws nothing in
-the TUI (observed with an attached client).
+the TUI (observed with an attached client), so a run in a background
+workspace finishes, fails, or waits for approval without any sign. Only a
+blocked live stage stays visible, as a `blocked` agent in the sidebar. To see
+these notifications, enable delivery in your Herdr `config.toml`:
+
+```toml
+[ui.toast]
+delivery = "herdr"     # in-app toasts; "terminal" or "system" for desktop notifications
+```
+
+Herdr 0.9.5 shows one toast at a time for about five seconds and drops a
+notification sent while another is visible. ccswarm therefore sends one
+notification per outcome: a run that waits for commit approval sends only the
+approval notice, not a separate "finished" one. If post-run tests fail
+before the approval, or the approval times out or is rejected, the run sends
+"needs attention".
 
 ## Herdr Plugin
 
@@ -161,7 +188,10 @@ start in the plugin directory, so the repository is passed as
 popups over the active pane and rejects a target for them; split panes need
 `--target-pane`, which it rejects together with `--workspace`. Herdr closes a
 plugin pane when its command exits, so every view waits for Enter. One popup
-can be open at a time.
+can be open at a time. Herdr starts popup panes without `HERDR_ENV`, so the
+action also passes the workspace it was started from as
+`CCSWARM_HERDR_WORKSPACE`; the doctor view reports that workspace instead of
+"not inside a Herdr pane".
 
 The plugin needs ccswarm 0.11.0 or later as `ccswarm` on the Herdr server's
 `PATH`; an older binary has no `herdr` subcommand. Herdr plugins cannot add keybindings
@@ -191,6 +221,13 @@ description = "ccswarm run board"
   SIGTERM and SIGHUP (for example closing the terminal) still terminate
   ccswarm without closing the stage tab or removing its temporary directory.
 - After Ctrl-C, ccswarm waits at most 10 seconds for cleanup before exiting.
+- Closing a stage tab stops the provider, but not processes the provider's
+  tools started in their own process group, such as a long command run by
+  Claude's Bash tool or by Codex. Ctrl-C and closing a stage tab by hand can
+  leave them running under PID 1; check with `ps` and stop them yourself.
+- Closing a stage tab by hand fails that stage. A parallel stage succeeds
+  only when every sub-stage succeeds; when none succeeds it reports `failed`
+  and routes like a failed stage.
 
 ## Verification
 

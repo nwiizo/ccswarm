@@ -10,6 +10,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- A parallel stage whose sub-stages all fail, for example because their tabs
+  were closed, reports `failed` instead of `completed`, so the run no longer
+  ends as a success and offers a commit. Sub-stage outputs with a failed
+  status now count as failures, and a partly failed terminal parallel stage
+  fails the run.
+- A parallel stage finds its sub-stages in the running flow. Two loaded flows
+  that used the same parallel stage ID could fail at random.
+- Errors print their causes on one line, so "Failed to execute flow" shows the
+  reason without `--verbose`.
+- `auto --require-approval` sends only the commit-approval notification after
+  a successful run. Herdr shows one toast at a time, and the earlier
+  "finished" toast hid the approval request. When post-run tests fail, the
+  gate times out or is rejected, or the request cannot be recorded, the run
+  sends a "needs attention" notification instead.
+- `ccswarm approve` resolves a unique prefix, such as the short run ID that
+  ccswarm prints, to the waiting request, and reports a decision recorded
+  without one. A short ID previously created an unrelated record and left the
+  run waiting.
+- The plugin's doctor popup no longer reports "not inside a Herdr pane".
+- Commands that default to the latest run (`tail`, `cost`, `replay`, and the
+  plugin's run board) pick the run created last. They previously picked the
+  last run ID by name, which is random for UUIDs.
+- `ccswarm doctor` treats a missing `ccswarm.json` as optional instead of an
+  issue and no longer suggests the nonexistent `ccswarm setup`.
+
 ## [0.12.0] - 2026-12-19
 
 - Check the installed version from any subcommand and preview a provider pipeline from the examples in long help. See [the release notes](docs/releases/v0.12.0.md).

@@ -531,6 +531,11 @@ pub fn absolute_dir(path: &Path) -> Result<PathBuf> {
         .with_context(|| format!("Cannot resolve working directory {}", path.display()))
 }
 
+/// Environment variable that carries the Herdr workspace a plugin action was
+/// started from into its pane, which Herdr 0.9.5 starts without
+/// `HERDR_ENV` when it is a popup.
+pub const PLUGIN_WORKSPACE_ENV: &str = "CCSWARM_HERDR_WORKSPACE";
+
 /// `HERDR_BIN_PATH` when Herdr provides it, otherwise `herdr` on `PATH`.
 pub fn herdr_program() -> PathBuf {
     non_empty_env("HERDR_BIN_PATH")

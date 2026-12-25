@@ -23,17 +23,22 @@ pub(crate) async fn resolve_run_path(repo_path: &Path, run_id: Option<&str>) -> 
     match run_id {
         Some(id) => resolve_run_id(&runs_dir, id),
         None => {
-            let mut entries: Vec<PathBuf> = Vec::new();
+            // Run IDs are random UUIDs, so the newest run is the directory
+            // created last, not the last name.
+            let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
             let mut rd = tokio::fs::read_dir(&runs_dir).await?;
             while let Some(entry) = rd.next_entry().await? {
-                let p = entry.path();
-                if p.is_dir() {
-                    entries.push(p);
+                let metadata = entry.metadata().await?;
+                if !metadata.is_dir() {
+                    continue;
+                }
+                let created = metadata.created().or_else(|_| metadata.modified())?;
+                if newest.as_ref().is_none_or(|(time, _)| created > *time) {
+                    newest = Some((created, entry.path()));
                 }
             }
-            entries.sort();
-            entries
-                .pop()
+            newest
+                .map(|(_, path)| path)
                 .ok_or_else(|| anyhow!("no runs found in {}", runs_dir.display()))
         }
     }
@@ -133,6 +138,21 @@ mod tests {
         assert!(message.contains("e87a38b7-aaaa"), "{message}");
         assert!(message.contains("e87a38b7-bbbb"), "{message}");
         assert!(!message.contains("11111111-cccc"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn latest_run_is_the_one_created_last() {
+        let repo = tempfile::tempdir().expect("tempdir");
+        let runs = repo.path().join(".ccswarm").join("runs");
+        // The newer run sorts first by name.
+        for id in ["ffffffff-older", "00000000-newer"] {
+            std::fs::create_dir_all(runs.join(id)).expect("run dir");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(
+            resolve_run_path(repo.path(), None).await.expect("latest"),
+            runs.join("00000000-newer")
+        );
     }
 
     #[test]
