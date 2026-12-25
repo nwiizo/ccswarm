@@ -40,7 +40,10 @@ use crate::config::CcswarmConfig;
       ccswarm tail             Follow the current run's event stream\n  \
       ccswarm cost <run-id>    Duration + token breakdown"
 )]
-#[command(version = env!("CARGO_PKG_VERSION"))]
+#[command(version = env!("CARGO_PKG_VERSION"), propagate_version = true)]
+#[command(
+    after_long_help = "Preview a run before asking a provider to work\n  ccswarm pipeline --task \"Review the failing test\" --dry-run --provider codex\n  ccswarm runs list\n\nCheck the rendered prompts and project context before running without --dry-run."
+)]
 pub struct Cli {
     /// Configuration file path
     #[arg(short, long, default_value = "ccswarm.json")]

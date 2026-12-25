@@ -2,6 +2,12 @@
 
 Scope updated: 2026-11-06.
 
+## v0.12.0 Release Scope
+
+[Preview pipeline inputs](releases/v0.12.0.md) and check the installed
+version before starting a provider. See the [next checks](../ROADMAP.md).
+
+
 ## v0.11.0 Release Scope
 
 v0.11.0 makes [Herdr](https://herdr.dev) the terminal surface for local
